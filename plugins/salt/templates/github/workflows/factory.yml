@@ -1,0 +1,85 @@
+# Portão da fábrica (plugin salt): o mesmo factory/check.sh que roda na máquina, aqui sem atalho.
+#
+# Custo: roda em PR e na main, não em todo push de branch. O job "linux" confere as áreas que mudaram e
+# pula as que precisam de outro sistema. O job "macos" só existe se alguma área de factory/areas.json pede
+# "sistema": "Darwin", só roda quando essa área muda, nunca em PR rascunho, na main ou em PR com o label
+# verificado-local (o portão completo já rodou numa máquina do dono). Push novo cancela o run anterior.
+name: factory
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: factory-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      darwin: ${{ steps.areas.outputs.darwin }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Base da comparação
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ] && git cat-file -e "$BASE" 2>/dev/null; then
+            echo "SALT_BASE=$BASE" >> "$GITHUB_ENV"
+          else
+            echo "SALT_BASE=$(git rev-list --max-parents=0 HEAD | tail -1)" >> "$GITHUB_ENV"
+          fi
+      - id: areas
+        name: Áreas que mudaram
+        run: |
+          mudaram=$(sh factory/check.sh --listar)
+          echo "Áreas: $mudaram"
+          darwin=false
+          for a in $mudaram; do
+            [ "$(jq -r --arg n "$a" '.areas[] | select(.nome == $n) | .sistema // ""' factory/areas.json)" = Darwin ] && darwin=true
+          done
+          echo "darwin=$darwin" >> "$GITHUB_OUTPUT"
+      - if: hashFiles('factory/ofs/factory.yaml') != ''
+        run: pip install --quiet jsonschema pyyaml && python3 -I factory/validate-ofs.py
+      - run: sh factory/check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-linux
+          path: build/factory/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  macos:
+    needs: linux
+    if: >-
+      needs.linux.outputs.darwin == 'true' && github.event_name == 'pull_request' &&
+      github.event.pull_request.draft != true &&
+      !contains(github.event.pull_request.labels.*.name, 'verificado-local')
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      SALT_BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Ferramentas extras do macOS (ex.: brew install xcodegen swiftlint) entram aqui, via /salt-init.
+      - run: sh factory/check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-macos
+          path: build/factory/
+          retention-days: 7
+          if-no-files-found: ignore

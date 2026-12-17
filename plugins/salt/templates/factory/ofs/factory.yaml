@@ -1,0 +1,97 @@
+# Contrato da fábrica de {{NOME}}, no formato da Open Factory Spec v0.1 (gerado pelo plugin salt).
+# Quem executa é o Claude Code: este arquivo descreve o fluxo e é validado por factory/validate-ofs.py.
+schemaVersion: "0.1"
+name: {{NOME}}
+description: Tarefas entram, PRs com evidência do portão factory/check.sh saem.
+
+codeForges:
+  - github
+
+repositories:
+  - owner: {{OWNER}}
+    name: {{REPO}}
+
+workerDefaults:
+  model: claude-sonnet-5-5
+
+scorerDefaults:
+  model: claude-haiku-5-5
+
+blueprint:
+  worker: foreman
+  start:
+    to: triage
+  stages:
+    triage:
+      worker: foreman
+      prompt: { file: stages/triage.md }
+      outputs: Pista (acompanhada ou autonoma), playbook (bug-fix, feature, investigation) e critérios de sucesso.
+      to:
+        - stage: spec
+          when: Pista acompanhada, ou feature que precisa de spec.
+        - stage: construction
+          when: Pista autônoma com tarefa pequena e clara.
+        - stage: handoff
+          when: Investigation, pergunta só de leitura.
+
+    spec:
+      worker: spec
+      prompt: { file: stages/spec.md }
+      outputs: Critérios de sucesso verificáveis por comando e tickets do tamanho de um PR.
+      gates:
+        spec_signoff:
+          prompt: Revise os critérios de sucesso e o plano.
+          outputs: "'approved' para seguir, ou 'revise' com o que mudar."
+      to:
+        - stage: spec
+          when: O gate respondeu 'revise'.
+        - stage: construction
+          when: O gate respondeu 'approved'.
+
+    construction:
+      worker: foreman
+      start:
+        to: implement
+      stages:
+        implement:
+          worker: implementer
+          prompt: { file: stages/implement.md }
+          outputs: Diff pequeno com testes; no bug fix, a reprodução falhando antes e passando depois.
+          to: verify
+        verify:
+          worker: verifier
+          prompt: { file: stages/verify.md }
+          outputs: build/factory/evidence.json de factory/check.sh.
+          to:
+            - stage: implement
+              when: evidence.json tem resultado 'falhou' e houve menos de 3 tentativas.
+            - stage: end
+              when: evidence.json tem resultado 'passou', ou 'passou_com_pulos' com o CI verde.
+      to: review
+
+    review:
+      worker: reviewer
+      prompt: { file: stages/review.md }
+      outputs: Achados contra os critérios de sucesso, sem estilo, e veredito approve ou block.
+      gates:
+        irreversivel:
+          when: A mudança toca migração, deploy, permissões, dados de produção ou API pública.
+          prompt: Confirme a ação irreversível antes do merge.
+          outputs: "'go' ou 'stop'."
+      to:
+        - stage: construction
+          when: Veredito block.
+        - stage: handoff
+          when: Veredito approve.
+
+    handoff:
+      worker: foreman
+      prompt: { file: stages/handoff.md }
+      outputs: Link do PR com o resumo da evidência.
+      to: end
+
+x-salt:
+  versao: 1
+  pistas:
+    acompanhada: Sessão do Claude Code com gates humanos no spec e no irreversível.
+    autonoma: factory/autonoma/rodar.sh, sem gates além da revisão do PR.
