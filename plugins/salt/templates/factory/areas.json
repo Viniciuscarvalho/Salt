@@ -1,0 +1,20 @@
+{
+  "versao": 1,
+  "base": "origin/main",
+  "areas": [
+    {
+      "nome": "app",
+      "caminhos": "^(src|test|tests)/|^package\\.json$",
+      "preparar": "[ -d node_modules ] || npm ci --silent --no-audit --no-fund",
+      "rapido": ["npm run lint --silent", "npm run typecheck --silent"],
+      "completo": "npm test --silent"
+    }
+  ],
+  "protegidos": [
+    {"glob": ".git/*", "motivo": "O histórico do git não se edita à mão."},
+    {"glob": ".env", "motivo": "Segredos ficam fora do agente."},
+    {"glob": ".env.*", "exceto": "*.example", "motivo": "Segredos ficam fora do agente."},
+    {"glob": "*package-lock.json", "motivo": "O lockfile muda só pelo gerenciador de pacotes."}
+  ],
+  "imutaveis_na_base": []
+}

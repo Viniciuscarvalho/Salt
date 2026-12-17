@@ -1,0 +1,18 @@
+{
+  "name": "salt",
+  "owner": { "name": "Vinicius Carvalho", "url": "https://github.com/Viniciuscarvalho" },
+  "description": "Fábrica de software para o Claude Code: Fábrica de Software IA + Open Factory Spec.",
+  "allowCrossMarketplaceDependenciesOn": ["pstack-claude", "claude-plugins-official"],
+  "plugins": [
+    {
+      "name": "salt",
+      "source": "./plugins/salt",
+      "description": "Portão determinístico, hooks, roteador salt-mode, pista autônoma local e contrato OFS.",
+      "version": "0.1.0",
+      "dependencies": [
+        { "name": "pstack", "marketplace": "pstack-claude" },
+        { "name": "superpowers", "marketplace": "claude-plugins-official" }
+      ]
+    }
+  ]
+}

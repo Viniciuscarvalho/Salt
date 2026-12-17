@@ -1,0 +1,10 @@
+{
+  "name": "salt",
+  "version": "0.1.0",
+  "description": "Fábrica de software determinística para o Claude Code: portão factory/check.sh, hooks que o agente não contorna, roteador salt-mode (poteto-mode + Superpowers), pista autônoma local e contrato da Open Factory Spec.",
+  "author": { "name": "Vinicius Carvalho", "url": "https://github.com/Viniciuscarvalho" },
+  "homepage": "https://github.com/Viniciuscarvalho/Salt",
+  "repository": "https://github.com/Viniciuscarvalho/Salt",
+  "license": "MIT",
+  "keywords": ["software-factory", "open-factory-spec", "poteto-mode", "superpowers", "quality-gate", "hooks"]
+}
