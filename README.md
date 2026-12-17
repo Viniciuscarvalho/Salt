@@ -1,64 +1,67 @@
-# Salt
+# 🧂 Salt
 
-Plugin do Claude Code que transforma qualquer repositório numa **fábrica de software com IA**: o agente trabalha, mas quem decide se o trabalho está pronto é um portão determinístico (exit code + `evidence.json`), não o texto do agente.
+**Turn any repo into an AI software factory, where "done" means exit 0.**
 
-Junta três ideias:
-
-- **[Fábrica de Software IA](https://hdoria.github.io/fabrica-de-software-ia/)**: ordem de confiança (código limpo > checagens determinísticas > prova em execução > texto), hooks que bloqueiam o "pronto" sem evidência, revisão independente e humano só no irreversível.
-- **[Open Factory Spec v0.1](https://github.com/warpdotdev/open-factory-spec)**: a fábrica descrita como contrato declarativo (`factory.yaml`, workers, stages, gates, scorers, automations).
-- **[poteto-mode](https://github.com/michael-denyer/pstack-claude)** como playbook de construção e **[Superpowers](https://github.com/obra/superpowers)** como disciplina (TDD, systematic debugging, verificação, code review).
-
-## Instalação
-
-No Claude Code:
+Salt is a [Claude Code](https://claude.com/claude-code) plugin. You ask for a fix or a feature and the agent builds it, but the agent doesn't decide when the work is finished. A deterministic gate does, and it leaves evidence you can audit. Every change ends as a pull request. You review it and you merge it.
 
 ```
 /plugin marketplace add Viniciuscarvalho/Salt
 /plugin install salt@salt
-```
-
-O `salt` declara como dependências `pstack@pstack-claude` e `superpowers@claude-plugins-official`. Se o Claude Code não instalar sozinho, adicione os marketplaces:
-
-```
-/plugin marketplace add michael-denyer/pstack-claude
-/plugin install pstack@pstack-claude
-/plugin install superpowers@claude-plugins-official
-```
-
-Depois, dentro do projeto:
-
-```
 /salt-init
 ```
 
-Ele entende a stack, copia os templates sem sobrescrever nada, ajusta `factory/areas.json` aos comandos reais do projeto, prova o portão e entrega tudo numa branch `salt/instalar` com PR.
+That's it. Three commands, and your project has a gate, guardrails and an autonomous lane.
 
-## O que vem no plugin
+---
 
-| Peça | O que faz |
+## Why Salt
+
+Coding agents are fast, but they also say "all tests pass" when no tests ran. Reviewing every step by hand undoes the speed.
+
+Salt flips the trust model. **It doesn't trust what the agent says. It trusts what a command returns.**
+
+- ✅ **Exit code over opinion.** A task is done only when `factory/check.sh` exits 0. Its verdict goes into `evidence.json` with each step, log and commit.
+- 🛑 **The agent can't quit on a red build.** A Stop hook runs the fast checks and sends the agent back to work while they fail.
+- 🔒 **Hands off what matters.** Edits to `.env`, lockfiles and already-applied migrations are blocked before they happen.
+- 🧪 **Discipline built in.** Test-first, systematic debugging and a code review in a fresh context come from [Superpowers](https://github.com/obra/superpowers) and [poteto-mode](https://github.com/michael-denyer/pstack-claude).
+- 👤 **Humans only where it's irreversible.** Merges, deploys, data deletion and force-pushes always wait for you. Everything else just gets done.
+- 💸 **Cheap CI.** CI checks only the areas that changed. A macOS runner (10× the cost) starts only when iOS code changes and the PR is ready for review.
+
+## How it works
+
+```
+ you ─► /salt-mode ─► triage ─► spec ─► build (TDD) ─► verify ─► review ─► PR ─► you merge
+                                          ▲              │
+                                          └── fix ◄──────┘  check.sh ≠ 0 (max 3 rounds)
+```
+
+| Piece | What it does |
 |---|---|
-| `/salt-mode` (skill) | Roteador: classifica o pedido (investigação, bug, feature, ajuste), escolhe a pista, constrói com poteto + TDD, verifica com o portão (até 3 rodadas), revisa em contexto limpo e abre PR. Nunca faz merge. |
-| `/salt-init` (skill) | Instala a fábrica no projeto atual. |
-| Hook `SessionStart` | Lembra o agente de trabalhar pelo `salt-mode` (ou sugere `/salt-init`). |
-| Hook `PreToolUse` | Bloqueia edição de arquivos protegidos (`.env`, lockfiles, migrations já aplicadas...) definidos em `factory/areas.json`. |
-| Hook `Stop` | Roda `factory/check.sh --rapido` e não deixa o agente encerrar com o portão vermelho. |
+| **`/salt-mode`** | The router. It classifies the request (bug, feature, tweak, investigation), picks a lane and a playbook, builds, verifies with the gate, reviews and opens the PR. It never merges. |
+| **`/salt-init`** | Installs the factory in your repo. It reads your stack, writes the config, proves the gate passes and delivers everything as a PR. |
+| **Gate**: `factory/check.sh` | Runs the checks for every area your diff touches. The result is `passou` (passed), `falhou` (failed), `passou_com_pulos` (passed with skips) or `nada_a_conferir` (nothing to check). |
+| **Hooks** | SessionStart points the agent at `salt-mode`. PreToolUse blocks protected files. Stop won't let the agent finish while the fast gate is red. |
+| **Contract** | `factory/ofs/` describes the factory with the [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec): workers, stages, gates and scorers. |
 
-Os hooks só agem em projetos que têm `factory/areas.json`; nos demais não fazem nada.
+The hooks act only in repos that have a `factory/areas.json`. Everywhere else they stay out of the way.
 
-## O que o `/salt-init` cria no projeto
+## Two lanes
 
+**🤝 Pair lane.** You chat in a Claude Code session as usual, and `salt-mode` handles everything that changes code. If your project already has a gated workflow (AI-DLC, for example), that workflow runs the show and Salt works inside its build stage.
+
+**🤖 Autonomous lane.** You file an issue and get back a PR. The only human gate is your review. It runs **on your machine**, so it uses no CI minutes:
+
+```sh
+factory/autonoma/rodar.sh --issue 42      # one issue
+factory/autonoma/rodar.sh --fila          # every open issue labeled "salt"
+factory/autonoma/rodar.sh "fix the date"  # free text
 ```
-factory/
-  check.sh          # portão determinístico, guiado por areas.json
-  areas.json        # áreas do projeto (caminhos, comandos rápido/completo, SO)
-  validate-ofs.py   # valida a árvore OFS
-  ofs/              # factory.yaml, workers, stages, scorer, automation (OFS v0.1)
-  autonoma/         # pista autônoma: rodar.sh, prompt.md, settings.json
-  README.md
-.github/workflows/factory.yml   # CI barato: só roda o que mudou
-```
 
-### `factory/areas.json`
+Each run gets its own git worktree and runs Claude Code headless with locked-down permissions: no merge, no force-push, no secrets. When the agent finishes, Salt **re-runs the gate outside the agent**. The PR leaves draft only if that run passes.
+
+## Configure once, in one file
+
+`factory/areas.json` describes your project's areas. `/salt-init` writes it for you, and you can tune it later.
 
 ```json
 {
@@ -81,50 +84,57 @@ factory/
     }
   ],
   "protegidos": [
-    { "glob": ".env.*", "exceto": "*.example", "motivo": "Segredos ficam fora do agente." }
+    { "glob": ".env.*", "exceto": "*.example", "motivo": "Secrets stay out of the agent's reach." }
   ],
   "imutaveis_na_base": [
-    { "glob": "migrations/*.sql", "motivo": "Migration aplicada não se edita; crie outra." }
+    { "glob": "migrations/*.sql", "motivo": "Applied migrations are immutable; add a new one." }
   ]
 }
 ```
 
-`sistema` restringe uma área a um SO (`"Darwin"` para iOS, por exemplo). Em Linux ela aparece como pulada, e o CI só sobe uma máquina macOS quando essa área muda.
+Each area has a name (`nome`), a path regex (`caminhos`), an optional setup command (`preparar`), fast steps (`rapido`), a full check (`completo`) and, if needed, an OS (`sistema`). `protegidos` lists files the agent can never edit. `imutaveis_na_base` lists files it can add but not change once they're in the base branch. Any stack works: Node, Swift, Python, Go, a monorepo. If it has a command, Salt can gate on it.
 
-### O portão
-
-```
-sh factory/check.sh                 # áreas que mudaram desde a base
-sh factory/check.sh --area tudo     # todas
-sh factory/check.sh --rapido        # só os passos rápidos (o hook Stop usa este)
-sh factory/check.sh --listar        # áreas afetadas
+```sh
+sh factory/check.sh               # areas changed since base
+sh factory/check.sh --area tudo   # all areas
+sh factory/check.sh --rapido      # fast steps only (what the Stop hook runs)
+sh factory/check.sh --listar      # which areas this diff touches
 ```
 
-Resultado em `build/factory/evidence.json`: `passou`, `falhou`, `passou_com_pulos` ou `nada_a_conferir`, com cada passo, log e commit.
+## Principles
 
-## Duas pistas
+1. **Done is exit 0.** "Looks right" isn't a verdict.
+2. **Trust order.** Clean code beats deterministic checks, checks beat runtime proof, and runtime proof beats prose. A rule that matters becomes a check.
+3. **Evidence for every claim.** Show the command, the exit code and the output.
+4. **Reproduce before you fix.** Write a failing test first.
+5. **Surgical changes.** Make the smallest change that solves the problem.
+6. **Thin tickets.** Every PR is small enough for a person to read in full.
+7. **Independent review.** The reviewer never saw the conversation.
+8. **Humans only for the irreversible.**
+9. **Never game the gate.** Don't skip tests or weaken checks.
+10. **Autonomy per task.** Small and clear runs alone. Big or ambiguous gets paired.
 
-- **Acompanhada**: você conversa na sessão. Se o projeto tem um fluxo com gates (por exemplo AI-DLC), ele é o orquestrador e o `salt-mode` roda dentro da construção.
-- **Autônoma**: o único gate humano é a revisão do PR. Roda **local** (sem gastar minutos de CI):
+## Requirements
+
+- Claude Code with plugin support
+- `git`, `jq`, `sh` and the [GitHub CLI](https://cli.github.com/) (`gh`) for the autonomous lane
+- [pstack](https://github.com/michael-denyer/pstack-claude) and [Superpowers](https://github.com/obra/superpowers). Salt declares both as dependencies. If they aren't installed automatically, run:
 
 ```
-factory/autonoma/rodar.sh --issue 42     # uma issue
-factory/autonoma/rodar.sh --fila         # issues com label "salt"
-factory/autonoma/rodar.sh "corrigir X"   # texto livre
+/plugin marketplace add michael-denyer/pstack-claude
+/plugin install pstack@pstack-claude
+/plugin install superpowers@claude-plugins-official
 ```
 
-Cria um worktree, roda `claude -p` headless com permissões restritas (sem merge, sem force-push, sem tocar em segredos), roda o portão de novo **fora** do agente e só tira o PR de rascunho se passar.
+> **Note:** the generated config, skills and logs are currently in Portuguese 🇧🇷. The agent works in whatever language you use. English templates are on the roadmap.
 
-## Princípios
+## Standing on the shoulders of
 
-Ver [`plugins/salt/skills/salt-mode/references/principios.md`](plugins/salt/skills/salt-mode/references/principios.md).
+- [**Fábrica de Software IA**](https://hdoria.github.io/fabrica-de-software-ia/) by Henrique Dória, for the factory model, the trust order and evidence-based "done".
+- [**Open Factory Spec**](https://github.com/warpdotdev/open-factory-spec) by Warp (MIT), for the declarative factory contract. The schemas are vendored with their original license.
+- [**pstack / poteto-mode**](https://github.com/michael-denyer/pstack-claude), a port of Lauren Tan's poteto-mode, for the build playbooks.
+- [**Superpowers**](https://github.com/obra/superpowers) by Jesse Vincent, for the TDD, debugging and review discipline.
 
-## Créditos
+## License
 
-- Fábrica de Software IA, de Henrique Dória.
-- Open Factory Spec (Warp, MIT): os schemas em `templates/factory/ofs/schemas/` mantêm a licença original.
-- pstack-claude (port do poteto-mode de Lauren Tan) e Superpowers (Jesse Vincent).
-
-## Licença
-
-MIT.
+MIT © Vinicius Carvalho
